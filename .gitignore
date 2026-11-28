@@ -1,0 +1,7 @@
+# Evidencia pesada y archivos temporales — no publicar
+*.pcap
+*.pcapng
+*.zip
+*.ova
+*.log
+.DS_Store
