@@ -145,13 +145,17 @@ snapshots se toman con el sistema recién verificado como estable.
 
 ### Netplan sin método IPv4 (no-hallazgo, nota operativa)
 **Qué hacía:** Verificar red de la Ubuntu tras el boot.
+
 **Síntoma:** ens33 UP pero sin IPv4 (solo fe80:: link-local). DHCP sospechado (vmnet8).
+
 **Diagnóstico:** El YAML de subiquity (/etc/netplan/00-installer-config.yaml) no
 declaraba ningún método IPv4 — ni dhcp4 ni addresses. Nadie pidió DHCP: no era
 vmnet8 muerto. (dhclient ya no existe en Ubuntu Server moderno; el DHCP
 corre vía systemd-networkd.)
+
 **Resolución:** YAML editado con dhcp4: false, .10/24, ruta default vía .2,
 DNS .2. Aplicado con `sudo netplan try` (rollback automático de seguridad).
+
 **Lección:** "Interfaz UP sin IP" primero revisa la config declarada antes de
 culpar al DHCP; `netplan try` es la forma segura de aplicar red en remoto.
 
@@ -159,10 +163,13 @@ culpar al DHCP; `netplan try` es la forma segura de aplicar red en remoto.
 
 ### Despliegue de Wazuh (no-hallazgo, nota operativa)
 **Qué hacía:** Verificar que mi máquina ubuntu estuviera apta para descargar Wazuh.
+
 **Diagnóstico:** La VM tenía 3.3 GB de RAM y available 2.8 GB. El mínimo documentado 
 de Wazuh all-in-one es 4 GB y el recomendado 8 GB. Correr el instalador así era 
 condenarlo a fallar o a andar degenerado.
+
 **Resolución:** Apagar la VM, reajustar RAM a 6144 MB en VMware, re-arrancar. 
+
 **Disco:** 23 G disponibles de 30 G. La doc pide ~20 GB libres en /var/ossec
 durante el primer arranque (BD de vulnerabilidades) y ~11 GB estables después.
 Margen delgado pero suficiente — vigilar.
@@ -171,12 +178,16 @@ Margen delgado pero suficiente — vigilar.
 
 ### Hallazgo 4 — Instalación Wazuh: dashboard falla y rollback total
 **Fecha/hora:** 29/11/2026, intentos 1 y 2 (fallos), 30/11/2026 intento 3 (éxito) 
+
 **Qué hacía:**  Instalación all-in-one con wazuh-install.sh -a (v4.14.11) 
+
 **Síntoma:** En ambos intentos, ERROR en "dashboard installation failed" al 
 desempaquetar el paquete de 204 MB; dpkg-deb moría con "broken pipe". El 
 asistente hacía rollback total automático (manager, indexer y filebeat removidos) 
 dejando el sistema limpio.
+
 **Estado:** Manager OK, indexer OK, filebeat OK — falló el último componente.
+
 **Diagnóstico (final):** El error real estaba en /var/log/apt/term.log, 10 
 líneas debajo del síntoma visible: "failed to write (No space left on device)". 
 El disco raíz del guest seguía en 30G a pesar de haber extendido el disco 
@@ -184,11 +195,13 @@ virtual: la extensión es una cadena de 3 eslabones (VMDK -> partición/PV ->
 LV/filesystem) y solo se había crecido el primero. El df "con espacio libre" 
 que nos confundió se midió POST-rollback, cuando el asistente ya había liberado 
 los ~11 GB del manager/indexer: midió otro mundo que el del momento del fallo. 
+
 **Resolución:** Completar la cadena LVM: sudo pvresize /dev/sda3 -> sudo 
 lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv -> sudo resize2fs. El 
 filesystem pasó de 30G a 40G (~30G disponibles). Higiene previa: apt clean 
 (borró los .deb en caché). El du mostró que el rollback ya había limpiado los 
 restos (solo quedó el log de instalación, 290K). 
+
 **Lección:** 1) "Broken pipe" es el síntoma; la causa vive más abajo en el log 
 (abrir term.log, no conformarse con el resumen del instalador). 2) La evidencia 
 de disco se colecta en el momento del fallo o replicando el estado exacto; un 
@@ -196,19 +209,25 @@ df posterior a la limpieza mide otra cosa. 3) Extender un disco virtual no
 extiende el filesystem: son tres eslabones. 4) El rollback automático del 
 instalador de Wazuh es invaluable: cada reintento arrancó de sistema limpio, 
 sin arqueología.
+
 (Hora de 2do intento: 21:21:20)
 (Hora de la cancelación del 2do intento: 21:32:04)
 
-**Instalación exitosa — intento 3**
+**Instalación exitosa ✅ — intento 3**
+
 **Fecha/hora:** 30/11/2026, 20:55–21:14 (~19 minutos) 
+
 **Qué se hizo:** sudo bash ~/wazuh-install.sh -a sobre el sistema con la geometría corregida y 
 con watch -n 5 'free -h; df -h /' corriendo en una segunda consola virtual 
 (Alt+F2, el kernel ofrece 6 consolas de texto paralelas — monitor de recursos 
 en vivo durante toda la instalación). 
+
 **Resultado:** Los tres componentes instalados y arrancados. El instalador imprime 
 las credenciales del usuario admin al final. 
+
 **Notas de seguridad:** Las credenciales se guardaron en el documento local, nunca en 
 el repo ni en capturas. 
+
 **Duración acumulada del despliegue:** Intento 1 (fallo, ~13 min) + intento 2 (fallo,
  ~11 min) + corrección LVM + intento 3 (éxito, ~19 min).
 
@@ -228,7 +247,7 @@ forma consciente.
 
 ![Dashboard Login](img/FIG07.png)
 
-Observación: El SIEM se monitorea a sí mismo
+**Observación:** El SIEM se monitorea a sí mismo
 El overview del dashboard reportaba 44 alertas de severidad media en las últimas 24 
 horas con CERO agentes registrados: el manager procesa por defecto los logs locales 
 de su propio host (sesiones, servicios, configuración). El SIEM demostró su función 
@@ -237,18 +256,18 @@ antes del primer agente.
 ![Overview](img/FIG08.png)
 
 ### Capacity planning — dimensionamiento del SIEM
-RAM de un SIEM es costo de operación, no de instalación: el indexer calibra su heap en 
+- RAM de un SIEM es costo de operación, no de instalación: el indexer calibra su heap en 
 el arranque según la memoria visible. La VM quedó asignada en 6 GB (entre el mínimo 
 de 4 y el recomendado de 8), justificado por el presupuesto del host (~11 GB usables) 
 y el alcance del lab.
-Con Ubuntu (6 GB) + Windows (4 GB) encendidas, el host opera al 88-93% de memoria 
+- Con Ubuntu (6 GB) + Windows (4 GB) encendidas, el host opera al 88-93% de memoria 
 (medido en vivo durante la instalación) — presupuestable para una VM, límite para dos.
-Regla: Ninguna sesión puede encender las tres VMs a la vez en el host de 12 GB (host 
+- Regla: Ninguna sesión puede encender las tres VMs a la vez en el host de 12 GB (host 
 original); Parrot-Lab solo para pruebas puntuales.
-Durante la instalación con VMs corriendo, el disco C: del host llegó al 100% de 
+- Durante la instalación con VMs corriendo, el disco C: del host llegó al 100% de 
 actividad sostenida: también explica la lentitud percibida en aplicaciones del host 
 (browser incluido).
-Estado final del disco del guest: LV de 40G, ~10-12G ocupados por Wazuh tras la 
+- Estado final del disco del guest: LV de 40G, ~10-12G ocupados por Wazuh tras la 
 instalación. Vigilar el crecimiento de índices en Fase 2.
 
 ## 🛡️ Fase 2 — Despliegue del SIEM y telemetría del endpoint
@@ -305,55 +324,61 @@ en captura (FIG9.1)
 ![Login correcto e interfaz](img/FIG09-1.png)
 
 ### Capacity planning — Reajuste de recursos (02/12)
-Ubuntu bajó de 6 GB a 4.5 GB tras medir el stack real 
+- Ubuntu bajó de 6 GB a 4.5 GB tras medir el stack real 
 en operación (indexer ~1.5 GB heap, dashboard ~350 MB, manager ~500 MB → ~3.7 GB 
-reales + holgura del 20%). El presupuesto del host obliga a que la Fase 2 corra SIEM 
-+ endpoint juntos (8.5 GB) dejando ~2.4 GB al host; medición del 93% de RAM con 6 GB 
-era insostenible para la coexistencia.
+reales + holgura del 20%). El presupuesto del host obliga a que la Fase 2 corra SIEM + endpoint juntos (8.5 GB) dejando ~2.4 GB al host; medición del 93% de RAM con 6 GB era insostenible para la coexistencia.
 
 ### Hallazgo 6 — Coexistencia SIEM+endpoint imposible en el host de 12 GB (congelamiento al 98%)
 **Fecha/hora:** 02/12/2026, ~23:30
+
 **Síntoma:** Al encender Ubuntu + Windows simultáneamente, el host se congeló;
 VMware "no responde". Administrador de tareas: memoria 10.7/10.9 GB (98%),
 disponible 218 MB, SSD C: al 100% de actividad sostenida.
+
 **Diagnóstico:** Agotamiento de RAM física del host: 8.5 GB asignados a VMs +
 baseline del host > 10.9 GB usables. El sistema recurrió a paging agresivo a
 disco (thrashing) — la caída de VMware fue síntoma, no causa. Ocurre incluso
 tras el reajuste a 4.5 GB de la VM SIEM.
+
 **Resolución:** Abortar sesión y redefinir estrategia: coexistencia de VMs reservada 
 al host externo (64 GB); el host original queda para sesiones de una VM o documentación.
 
 ### Nota operativa — Migración del lab a host externo (03–04/12)
-Copiado de VMs con snapshots a host de una máquina más potente (64 GB de RAM). 
-La red NAT es configuración del host, no de la VM: Virtual Network Editor → 
+- Copiado de VMs con snapshots a host de una máquina más potente (64 GB de RAM). 
+- La red NAT es configuración del host, no de la VM: Virtual Network Editor → 
 vmnet8 → subnet 192.168.206.0/24, gateway .2, para preservar el 
 direccionamiento documentado.
-Drift de IP empírico: El endpoint Windows pasó de .128 (host original) a .129
+- Drift de IP empírico: El endpoint Windows pasó de .128 (host original) a .129
 (host externo de 64 GB) por renovación DHCP sin intervención alguna — evidencia
 viviente de por qué el pendiente de IP fija existía.
-Y quedaba aún corregir la IP de Windows, la cual es el siguiente paso a realizar.
+- Y quedaba aún corregir la IP de Windows, la cual es el siguiente paso a realizar.
 
 ![Migración de Máquinas](img/FIG10.png)
 ![IP Windows sin corregir](img/FIG11.png)
 
 ### Hallazgo 7 — Asimetría de conectividad: ICMP entrante bloqueado en el endpoint
 **Fecha/hora:** 04/12/2026
+
 **Síntoma:** Ping Windows→Ubuntu 4/4; ping Ubuntu→Windows 100% pérdida
 (35 y 31 paquetes en dos rondas).
+
 **Diagnóstico:** Firewall de Windows Defender bloquea ICMP echo-request
 entrante por defecto (regla "Diagnóstico de redes principales: solicitud de
 eco ICMP (ICMPv4 de entrada)" en Disabled, perfil Private). La conectividad
 asimétrica es esperable: el tráfico saliente se permite por defecto, el
 entrante no.
+
 **Fricción de localización documentada:** Los nombres de reglas están
 localizados — los tutoriales anglosajones fallan en Windows en español;
 -DisplayName sin comodines exige coincidencia exacta (tres transcripciones
 fallidas antes del remedio); Get-NetFirewallRule no combina -DisplayName
 con -Direction (conjuntos de parámetros incompatibles: "AmbiguousParameterSet").
+
 **Resolución:** Patrón + filtro por propiedad en pipeline:
 Get-NetFirewallRule -DisplayName "*solicitud de eco*ICMPv4*" |
 Where-Object {$_.Direction -eq 'Inbound'} | Enable-NetFirewallRule
 Validación: ping bidireccional 6/6 (FIG13).
+
 **Decisión de diseño:** El lab requiere bidireccionalidad para Fases 3+
 (Parrot atacante → endpoint). En producción se discute; en lab de detección
 se habilita.
@@ -365,8 +390,8 @@ IP estática .20/24 vía netsh confirmada (interfaz Ethernet0), gateway y DNS .2
 
 ![IP .20 estática aplicada vía netsh y confirmada — gateway y DNS .2](img/FIG12.png)
 
-Persistente a reinicio de Windows Update y al apagón (ver Hallazgo 8).
-Agente Wazuh 4.14.11 (match de versión con manager, generado por el asistente
+- Persistente a reinicio de Windows Update y al apagón (ver Hallazgo 8).
+- Agente Wazuh 4.14.11 (match de versión con manager, generado por el asistente
 del dashboard) instalado silencioso vía msiexec, enrolado como win-endpoint,
 ID 001. Validación doble: agent_control -l (Active) y dashboard (FIG14–15).
 
@@ -384,6 +409,7 @@ default mínimo de Sysmon da telemetría rica el día uno; (b) en producción ca
 organización tunea la suya — este lab documenta la base elegida y su fuente para
 reproducibilidad. La config (schema 4.50) fue validada contra el driver instalado
 (4.91) por el propio instalador: "Configuration file validated".
+
 **Evidencia de funcionamiento:** A minutos de instalado, ya fluían EIDs
 1 (Process Create), 13 (Registry value set) y 5 (Process terminated) en el canal
 Operational (FIG16) — capturados por la actividad normal de la sesión, antes de
@@ -395,12 +421,14 @@ cualquier generación deliberada de eventos.
 localizado; búsqueda previa con auditpol /get /category:*), cmdline en 4688
 (ProcessCreationIncludeCmdLine_Enabled=0x1) y PowerShell Script Block Logging
 4104 (EnableScriptBlockLogging=0x1), ambos verificados por reg query (FIG17).
+
 **Fricción documentada:** La transcripción manual de valores de registro
 produjo huérfanos (ProcessIncludeCmdLine; ..._Enable sin 'd') que el
 "operación completada" aceptó sin protestar: el registro crea lo que le
 pidan, sirva o no. La detección real la dio el reg query — verificación de
 estado, no confirmación de escritura. (Se eliminaron los huérfanos.)
-Verificación de cableado: tres bloques <log_format>eventchannel</log_format> 
+
+**Verificación de cableado:** tres bloques <log_format>eventchannel</log_format> 
 presentes en ossec.conf del agente por defecto en 4.14 (FIG19.1) — el agente 
 ya está suscrito a Security, Sysmon/Operational y system; sin configuración 
 manual requerida.
@@ -410,12 +438,15 @@ manual requerida.
 
 ### Hallazgo 8 — Apagón abrupto y recovery sin pérdida de estado
 **Fecha/hora:** Corte 04/12/2026 17:30; recuperación 05/12/2026 11:40 (~18 h).
+
 **Qué pasó:** Corte eléctrico total durante Fase 2, con VMs en operación.
+
 **Verificación por capas al retornar:** 1) servicios SIEM (manager con todos
 sus daemons, indexer active con heap 1.5G — FIG18); 2) identidad del
 endpoint (.20 estática persistida); 3) servicios del agente (WazuhSvc y
 Sysmon64 Running — FIG19); 4) conducto (ping 4/4); 5) enrolamiento (agente
 Active tras el ciclo completo).
+
 **Resultado:** Cero pérdida de estado. Sin fsck ni reparaciones de índice
 necesarias.
 
